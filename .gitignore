@@ -1,0 +1,21 @@
+main
+*.o
+
+#Build folders
+build/
+cmake-build-*/
+
+#Generated images and videos
+result.*
+output/
+
+#macOS files
+.DS_Store
+
+#Secrets
+.env
+.env.*
+
+#Large datasets
+datasets/
+data/
