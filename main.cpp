@@ -1,8 +1,103 @@
 #include <opencv2/opencv.hpp>
 #include <iostream>
+#include <algorithm>
+#include <cmath>
 
 using namespace std;
 using namespace cv;
+
+struct PairCandidate {
+    int topIndex;
+    int bottomIndex;
+    double score;
+};
+
+vector<Rect> matchConePairs(const vector<Rect>& boxes) {
+
+    vector<PairCandidate> candidates;
+    vector<Rect> detectedCones;
+
+    for (int i = 0; i < boxes.size(); i++) {
+        for (int j = 0; j < boxes.size(); j++) {
+
+            if (i == j) {
+                continue;
+            }
+
+            Rect top = boxes[i];
+            Rect bottom = boxes[j];
+
+            if (top.y >= bottom.y) {
+                continue;
+            }
+
+            double topCenter = top.x + top.width / 2.0;
+            double bottomCenter = bottom.x + bottom.width / 2.0;
+
+            double centerDifference = abs(topCenter - bottomCenter);
+
+            int gap = bottom.y - (top.y + top.height);
+
+            if (gap < 0) {
+                continue;
+            }
+
+            double maxDifference = max(3.0, bottom.width * 0.35);
+            double maxGap = max(3.0, bottom.height * 1.3);
+
+            if (centerDifference > maxDifference) {
+                continue;
+            }
+
+            if (gap > maxGap) {
+                continue;
+            }
+
+            if (top.width > bottom.width * 1.2) {
+                continue;
+            }
+
+            if (bottom.width > top.width * 7.0) {
+                continue;
+            }
+
+            double alignmentScore = centerDifference / bottom.width;
+            double gapScore = double(gap) / bottom.height;
+            double widthRatio = double(top.width) / bottom.width;
+            double widthScore = abs(widthRatio - 0.6);
+
+            double score = 2.0 * alignmentScore + gapScore + 0.5 * widthScore;
+
+            candidates.push_back({i, j, score});
+        }
+    }
+
+    sort(candidates.begin(), candidates.end(),
+        [](const PairCandidate& a, const PairCandidate& b) {
+            return a.score < b.score;
+        });
+
+    vector<bool> used(boxes.size(), false);
+
+    for (int i = 0; i < candidates.size(); i++) {
+
+        PairCandidate pair = candidates[i];
+
+        if (used[pair.topIndex] || used[pair.bottomIndex]) {
+            continue;
+        }
+
+        Rect combined = boxes[pair.topIndex]
+                      | boxes[pair.bottomIndex];
+
+        detectedCones.push_back(combined);
+
+        used[pair.topIndex] = true;
+        used[pair.bottomIndex] = true;
+    }
+
+    return detectedCones;
+}
 
 int main() {
 
@@ -15,6 +110,8 @@ int main() {
         cout << "No image" << endl;
         return 1;
     }
+
+    resize(image, image, Size(640, 480));
 
     cout << "Height: " << image.rows << endl;
     cout << "Width: " << image.cols << endl;
@@ -34,41 +131,70 @@ int main() {
     Mat blueMask;   
     inRange(hsv, lowerBlue, upperBlue, blueMask);
 
-    vector<vector<Point>> blueContours;
+    Mat blueClean;
 
-    findContours(blueMask, blueContours, RETR_EXTERNAL, CHAIN_APPROX_SIMPLE);
+    Mat kernel = getStructuringElement(MORPH_RECT, Size(1, 3));
+
+    morphologyEx(blueMask, blueClean, MORPH_OPEN, kernel);
+
+    vector<vector<Point>> blueContours; 
+
+    vector<Rect> blueBoxes;
+
+    findContours(blueClean, blueContours, RETR_EXTERNAL, CHAIN_APPROX_SIMPLE);
 
     for (int i = 0; i < blueContours.size(); i++) {
-        if (contourArea(blueContours[i]) < 40) {
+        if (contourArea(blueContours[i]) < 10) {
                 continue;
         }
 
         Rect box = boundingRect(blueContours[i]);
+        blueBoxes.push_back(box);
 
-        rectangle(image, box, Scalar(255, 0, 0), 2);
+        //rectangle(image, box, Scalar(255, 0, 0), 2);
 
     }
 
 
-    
+    vector<Rect> detectedBlueCones = matchConePairs(blueBoxes);
+
+    for (int i = 0; i < detectedBlueCones.size(); i++) {
+        rectangle(image, detectedBlueCones[i], Scalar(0, 255, 0), 2);
+    }
+
+    cout << "Blue cones: " << detectedBlueCones.size() << endl;
+
+
+
     vector<vector<Point>> yellowContours;
+
+    vector<Rect> yellowBoxes;
 
     findContours(yellowMask, yellowContours, RETR_EXTERNAL, CHAIN_APPROX_SIMPLE);
 
     
     for (int i = 0; i < yellowContours.size(); i++) {
-        if (contourArea(yellowContours[i]) < 40) {
+        if (contourArea(yellowContours[i]) < 10) {
                 continue;
         }
 
         Rect box = boundingRect(yellowContours[i]);
+        yellowBoxes.push_back(box);
 
-        rectangle(image, box, Scalar(0, 255, 255), 2);
+        //rectangle(image, box, Scalar(0, 255, 255), 2);
 
     }
-    
 
-    imwrite("output/contours" + imageResultType, image);
+    vector<Rect> detectedYellowCones = matchConePairs(yellowBoxes);
+
+    for (int i = 0; i < detectedYellowCones.size(); i++) {
+        rectangle(image, detectedYellowCones[i], Scalar(0, 0, 255), 2);
+    }
+
+    cout << "Yellow cones: " << detectedYellowCones.size() << endl;
+
+
+    imwrite("output/detections" + imageResultType, image);
 
     imwrite("output/blueMask" + imageResultType, blueMask);
     imwrite("output/yellowMask" + imageResultType, yellowMask);
