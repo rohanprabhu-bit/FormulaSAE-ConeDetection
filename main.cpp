@@ -2,6 +2,10 @@
 #include <iostream>
 #include <algorithm>
 #include <cmath>
+#include <fstream>
+#include <vector>
+#include <string>
+#include <filesystem>
 
 using namespace std;
 using namespace cv;
@@ -10,6 +14,11 @@ struct PairCandidate {
     int topIndex;
     int bottomIndex;
     double score;
+};
+
+struct ConeDetection {
+    string color;
+    Rect box;
 };
 
 vector<Rect> matchConePairs(const vector<Rect>& boxes) {
@@ -105,6 +114,7 @@ int main() {
     string imageType = ".jpg";
     string imageResultType = ".png";
     Mat image = imread("images/" + imageName + imageType);
+    filesystem::create_directories("output");
 
     if (image.empty()) {
         cout << "No image" << endl;
@@ -155,14 +165,21 @@ int main() {
 
     }
 
+    vector<ConeDetection> detections;
 
     vector<Rect> detectedBlueCones = matchConePairs(blueBoxes);
 
     for (int i = 0; i < detectedBlueCones.size(); i++) {
-        rectangle(image, detectedBlueCones[i], Scalar(0, 255, 0), 2);
+
+        Rect box = detectedBlueCones[i];
+
+        rectangle(image, box, Scalar(0, 255, 0), 2);
+
+        detections.push_back({"blue", box}); 
+
     }
 
-    cout << "Blue cones: " << detectedBlueCones.size() << endl;
+    //cout << "Blue cones: " << detectedBlueCones.size() << endl;
 
 
 
@@ -188,10 +205,47 @@ int main() {
     vector<Rect> detectedYellowCones = matchConePairs(yellowBoxes);
 
     for (int i = 0; i < detectedYellowCones.size(); i++) {
-        rectangle(image, detectedYellowCones[i], Scalar(0, 0, 255), 2);
+
+        Rect box = detectedYellowCones[i];
+
+        rectangle(image, box, Scalar(0, 0, 255), 2);
+
+        detections.push_back({"yellow", box});
+
     }
 
-    cout << "Yellow cones: " << detectedYellowCones.size() << endl;
+    //cout << "Yellow cones: " << detectedYellowCones.size() << endl;
+    ofstream outputFile("output/detections.json");
+
+    if (!outputFile.is_open()) {
+        cout << "Could not create JSON file!" << endl;
+        return 1;
+    }
+
+    outputFile << "[" << endl;
+
+    for (int i = 0; i < detections.size(); i++) {
+        ConeDetection cone = detections[i];
+        Rect box = cone.box;
+
+        outputFile << "  {\"color\": \"" << cone.color << "\", ";
+        outputFile << "\"box\": ["
+                << box.x << ", "
+                << box.y << ", "
+                << box.width << ", "
+                << box.height << "]}";
+
+        if (i < detections.size() - 1) {
+            outputFile << ",";
+        }
+
+        outputFile << endl;
+    }
+
+    outputFile << "]" << endl;
+    outputFile.close();
+
+    cout << "Detections saved to output/detections.json" << endl;
 
 
     imwrite("output/detections" + imageResultType, image);
