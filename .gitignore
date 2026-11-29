@@ -1,21 +1,32 @@
+# Compiled files
 main
 *.o
 
-#Build folders
+# Build folders
 build/
 cmake-build-*/
 
-#Generated images and videos
+# Generated images and videos
 result.*
 output/
 
-#macOS files
+# Local test videos
+videos/
+
+# macOS files
 .DS_Store
 
-#Secrets
+# Secrets
 .env
 .env.*
 
-#Large datasets
+# Large datasets
 datasets/
 data/
+
+# FSOCO test images
+images/amz_*
+images/BME_*
+images/ecurieaix_*
+images/eufs_*
+images/gfr_*

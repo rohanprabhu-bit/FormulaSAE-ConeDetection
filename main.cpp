@@ -7,6 +7,7 @@
 #include <string>
 #include <filesystem>
 
+
 using namespace std;
 using namespace cv;
 
@@ -108,23 +109,11 @@ vector<Rect> matchConePairs(const vector<Rect>& boxes) {
     return detectedCones;
 }
 
-int main() {
+vector<ConeDetection> detectCones(Mat& image) {
 
-    string imageName = "img2";
-    string imageType = ".jpg";
-    string imageResultType = ".png";
-    Mat image = imread("images/" + imageName + imageType);
-    filesystem::create_directories("output");
-
-    if (image.empty()) {
-        cout << "No image" << endl;
-        return 1;
-    }
+    vector<ConeDetection> detections;
 
     resize(image, image, Size(640, 480));
-
-    cout << "Height: " << image.rows << endl;
-    cout << "Width: " << image.cols << endl;
 
     Mat hsv;
     cvtColor(image, hsv, COLOR_BGR2HSV);
@@ -132,7 +121,7 @@ int main() {
     Scalar lowerBlue(100, 100, 50);
     Scalar upperBlue(130, 255, 255);
 
-    Scalar lowerYellow(15, 100, 100);
+    Scalar lowerYellow(15, 85, 85);
     Scalar upperYellow(40, 255, 255);
 
     Mat yellowMask;
@@ -165,8 +154,6 @@ int main() {
 
     }
 
-    vector<ConeDetection> detections;
-
     vector<Rect> detectedBlueCones = matchConePairs(blueBoxes);
 
     for (int i = 0; i < detectedBlueCones.size(); i++) {
@@ -178,9 +165,6 @@ int main() {
         detections.push_back({"blue", box}); 
 
     }
-
-    //cout << "Blue cones: " << detectedBlueCones.size() << endl;
-
 
 
     vector<vector<Point>> yellowContours;
@@ -202,7 +186,10 @@ int main() {
 
     }
 
+
     vector<Rect> detectedYellowCones = matchConePairs(yellowBoxes);
+
+
 
     for (int i = 0; i < detectedYellowCones.size(); i++) {
 
@@ -214,11 +201,138 @@ int main() {
 
     }
 
-    //cout << "Yellow cones: " << detectedYellowCones.size() << endl;
-    ofstream outputFile("output/detections.json");
+    return detections;
+}
+
+int processVideo(const string& videoPath) {
+
+    VideoCapture video(videoPath);
+
+    if (!video.isOpened()) {
+        cout << "Could not open video" << endl;
+        return 1;
+    }
+
+    filesystem::create_directories("output");
+
+    double fps = video.get(CAP_PROP_FPS);
+
+    if (fps <= 0 || !isfinite(fps)) {
+        fps = 30.0;
+    }
+
+    VideoWriter writer("output/video_detections.mp4", VideoWriter::fourcc('m', 'p', '4', 'v'), fps, Size(640, 480));
+
+    if (!writer.isOpened()) {
+        cout << "Could not create output video" << endl;
+        return 1;
+    }
+    ofstream videoJson("output/video_detections.json");
+
+    if (!videoJson.is_open()) {
+        cout << "Could not create video JSON file" << endl;
+        return 1;
+    }
+
+    videoJson << "[" << endl;
+
+    Mat frame;
+    int frameCount = 0;
+
+    while (video.read(frame)) {
+
+        vector<ConeDetection> detections = detectCones(frame);
+
+        if (frameCount > 0) {
+            videoJson << "," << endl;
+        }
+
+        videoJson << "  {\"frame\": " << frameCount
+                << ", \"detections\": [" << endl;
+
+        for (int i = 0; i < detections.size(); i++) {
+
+            ConeDetection cone = detections[i];
+            Rect box = cone.box;
+
+            videoJson << "    {\"color\": \"" << cone.color
+                    << "\", \"box\": ["
+                    << box.x << ", "
+                    << box.y << ", "
+                    << box.width << ", "
+                    << box.height << "]}";
+
+            if (i < detections.size() - 1) {
+                videoJson << ",";
+            }
+
+            videoJson << endl;
+        }
+
+        videoJson << "  ]}";
+
+        writer.write(frame);
+        frameCount++;
+
+        if (frameCount % 30 == 0) {
+            cout << "Processed " << frameCount << " frames" << endl;
+        }
+    }
+
+    videoJson << endl << "]" << endl;
+    videoJson.close();
+
+    cout << "Video JSON saved to output/video_detections.json" << endl;
+
+    video.release();
+    writer.release();
+
+    cout << "Total frames processed: " << frameCount << endl;
+    cout << "Video saved to output/video_detections.mp4" << endl;
+
+    return 0;
+}
+
+int main(int argc, char* argv[]) {
+
+    if (argc >= 3 && string(argv[1]) == "video") {
+        return processVideo(argv[2]);
+    }
+
+    /*
+    string imageName = "img2";
+    string imageType = ".jpg";
+    string imageResultType = ".png";
+    Mat image = imread("images/" + imageName + imageType);
+    */
+
+    string imagePath = "images/img2.jpg";
+
+    if (argc >= 3 && string(argv[1]) == "image") {
+        imagePath = argv[2];
+    }
+
+    Mat image = imread(imagePath);
+
+    if (image.empty()) {
+        cout << "No image" << endl;
+        return 1;
+    }
+
+    filesystem::create_directories("output");
+
+    vector<ConeDetection> detections = detectCones(image);
+
+    string outputName = filesystem::path(imagePath).stem().string();
+
+
+    cout << "Height: " << image.rows << endl;
+    cout << "Width: " << image.cols << endl;
+
+    ofstream outputFile("output/" + outputName + "_detections.json");
 
     if (!outputFile.is_open()) {
-        cout << "Could not create JSON file!" << endl;
+        cout << "Could not create JSON file" << endl;
         return 1;
     }
 
@@ -245,15 +359,10 @@ int main() {
     outputFile << "]" << endl;
     outputFile.close();
 
-    cout << "Detections saved to output/detections.json" << endl;
+    cout << "Detections saved to output/" << outputName << "_detections.json" << endl;
 
 
-    imwrite("output/detections" + imageResultType, image);
-
-    imwrite("output/blueMask" + imageResultType, blueMask);
-    imwrite("output/yellowMask" + imageResultType, yellowMask);
-
-    //imwrite("result" + imageType, image);
+    imwrite("output/" + outputName + "_detections.png", image);
 
     return 0;
 }
